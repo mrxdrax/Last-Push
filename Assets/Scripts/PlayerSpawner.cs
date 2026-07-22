@@ -1,283 +1,102 @@
-using UnityEngine;
-using Fusion;
 using System.Collections.Generic;
+using Fusion;
+using UnityEngine;
+using LastPush.Networking;
 
 namespace LastPush.Gameplay
 {
     /// <summary>
-    /// Spawns players in the gameplay scene when they join the network.
-    /// Handles setup of PlayerNetwork and PlayerController components.
-    /// Manages player lifecycle (spawn/despawn).
+    /// Handles network-safe player spawning using Photon Fusion 2.1 Runner.Spawn APIs.
+    /// Listens to NetworkManager static events to automatically spawn and despawn players.
     /// </summary>
-    public class PlayerSpawner : MonoBehaviour
+    public class PlayerSpawner : SimulationBehaviour
     {
-        #region Inspector Variables
-
-        [SerializeField]
-        [Tooltip("Player prefab to instantiate")]
-        private GameObject playerPrefab;
-
-        [SerializeField]
-        [Tooltip("Spawn positions for players (leave empty for circle spawn)")]
-        private Transform[] spawnPoints = new Transform[0];
-
-        [SerializeField]
-        [Tooltip("Randomize spawn point selection")]
-        private bool randomizeSpawnOrder = false;
-
-        [SerializeField]
-        [Tooltip("Enable spawn debug logging")]
-        private bool debugMode = false;
-
+        #region Inspector
+        [Header("Prefab Settings")]
+        [SerializeField] private NetworkObject playerPrefab; // Must be a NetworkObject prefab
         #endregion
 
         #region State
-
-        private Dictionary<PlayerRef, GameObject> spawnedPlayers = new Dictionary<PlayerRef, GameObject>();
-        private List<PlayerRef> spawnedPlayersList = new List<PlayerRef>();
-        private int nextSpawnIndex = 0;
-
-        #endregion
-
-        #region Events
-
-        /// <summary>
-        /// Fired when a player is successfully spawned.
-        /// </summary>
-        public static System.Action<PlayerRef, GameObject> OnPlayerSpawned;
-
-        /// <summary>
-        /// Fired when a player is despawned.
-        /// </summary>
-        public static System.Action<PlayerRef> OnPlayerDespawned;
-
+        private Dictionary<PlayerRef, NetworkObject> spawnedPlayers = new Dictionary<PlayerRef, NetworkObject>();
         #endregion
 
         #region Lifecycle
-
         private void OnEnable()
         {
-            // Subscribe to network events
-            NetworkManager.OnPlayerJoined += OnNetworkPlayerJoined;
-            NetworkManager.OnPlayerLeft += OnNetworkPlayerLeft;
+            // Subscribe to NetworkManager static events
+            NetworkManager.OnNetworkPlayerJoined += HandlePlayerJoined;
+            NetworkManager.OnNetworkPlayerLeft += HandlePlayerLeft;
+        }
 
-            // Spawn any players already connected (handles scene load case)
-            NetworkManager networkManager = NetworkManager.GetInstance();
-            List<PlayerRef> connectedPlayers = networkManager.GetPlayers();
+        private void OnDisable()
+        {
+            // Unsubscribe to prevent memory leaks
+            NetworkManager.OnNetworkPlayerJoined -= HandlePlayerJoined;
+            NetworkManager.OnNetworkPlayerLeft -= HandlePlayerLeft;
+        }
+        #endregion
 
-            foreach (PlayerRef playerRef in connectedPlayers)
+        #region Event Handlers
+        private void HandlePlayerJoined(PlayerRef playerRef)
+        {
+            // Only the Host/State Authority should spawn networked objects
+            if (Runner != null && Runner.IsServer)
             {
                 if (!spawnedPlayers.ContainsKey(playerRef))
                 {
                     SpawnPlayer(playerRef);
                 }
             }
+        }
 
-            if (debugMode && connectedPlayers.Count > 0)
+        private void HandlePlayerLeft(PlayerRef playerRef)
+        {
+            if (Runner != null && Runner.IsServer)
             {
-                Debug.Log($"[PlayerSpawner] Spawned {connectedPlayers.Count} existing players");
+                DespawnPlayer(playerRef);
             }
         }
-
-        private void OnDisable()
-        {
-            // Unsubscribe from network events
-            NetworkManager.OnPlayerJoined -= OnNetworkPlayerJoined;
-            NetworkManager.OnPlayerLeft -= OnNetworkPlayerLeft;
-        }
-
         #endregion
 
-        #region Network Callbacks
-
-        private void OnNetworkPlayerJoined(PlayerRef playerRef)
-        {
-            // Only spawn if not already spawned (handles late join)
-            if (!spawnedPlayers.ContainsKey(playerRef))
-            {
-                SpawnPlayer(playerRef);
-            }
-        }
-
-        private void OnNetworkPlayerLeft(PlayerRef playerRef)
-        {
-            DespawnPlayer(playerRef);
-        }
-
-        #endregion
-
-        #region Public API
-
-        /// <summary>
-        /// Get list of all spawned player refs.
-        /// </summary>
-        public List<PlayerRef> GetSpawnedPlayers()
-        {
-            return new List<PlayerRef>(spawnedPlayersList);
-        }
-
-        /// <summary>
-        /// Get GameObject for a spawned player.
-        /// Returns null if player not spawned.
-        /// </summary>
-        public GameObject GetPlayerGameObject(PlayerRef playerRef)
-        {
-            if (spawnedPlayers.TryGetValue(playerRef, out GameObject go))
-            {
-                return go;
-            }
-            return null;
-        }
-
-        /// <summary>
-        /// Get PlayerController for a spawned player.
-        /// Returns null if player not spawned or component missing.
-        /// </summary>
-        public PlayerController GetPlayerController(PlayerRef playerRef)
-        {
-            GameObject playerGo = GetPlayerGameObject(playerRef);
-            if (playerGo != null)
-            {
-                return playerGo.GetComponent<PlayerController>();
-            }
-            return null;
-        }
-
-        /// <summary>
-        /// Get count of spawned players.
-        /// </summary>
-        public int GetSpawnedPlayerCount()
-        {
-            return spawnedPlayers.Count;
-        }
-
-        #endregion
-
-        #region Internal Methods
-
-        /// <summary>
-        /// Spawn a player at appropriate spawn position with setup.
-        /// </summary>
+        #region Spawning Logic
         private void SpawnPlayer(PlayerRef playerRef)
         {
             if (playerPrefab == null)
             {
-                Debug.LogError("[PlayerSpawner] Player prefab not assigned");
+                Debug.LogError("[PlayerSpawner] Player Prefab is unassigned!");
                 return;
             }
 
-            // Get spawn position
-            Vector3 spawnPos = GetSpawnPosition();
+            // Define spawn position based on player encoding
+            Vector3 spawnPosition = new Vector3(playerRef.RawEncoded * 2f, 1f, 0f);
+            
+            // CRITICAL: Always use Runner.Spawn in Photon Fusion instead of Unity Instantiate
+            NetworkObject networkPlayerObject = Runner.Spawn(
+                playerPrefab, 
+                spawnPosition, 
+                Quaternion.identity, 
+                playerRef
+            );
 
-            // Instantiate player prefab
-            GameObject playerGo = Instantiate(playerPrefab, spawnPos, Quaternion.identity);
-            playerGo.name = $"Player_{playerRef}";
-
-            // Get PlayerNetwork component and setup
-            PlayerNetwork playerNetwork = playerGo.GetComponent<PlayerNetwork>();
-            if (playerNetwork != null)
+            if (networkPlayerObject != null)
             {
-                playerNetwork.SetupNetworkPlayer(playerRef);
-            }
-            else
-            {
-                Debug.LogError($"[PlayerSpawner] Player prefab missing PlayerNetwork component");
-            }
-
-            // Get PlayerController component and setup
-            PlayerController playerController = playerGo.GetComponent<PlayerController>();
-            if (playerController != null)
-            {
-                NetworkManager networkManager = NetworkManager.GetInstance();
-                bool isLocal = networkManager.IsLocalPlayer(playerRef);
-                playerController.SetupPlayer(playerRef, isLocal);
-            }
-            else
-            {
-                Debug.LogError($"[PlayerSpawner] Player prefab missing PlayerController component");
-            }
-
-            // Track the spawned player
-            spawnedPlayers[playerRef] = playerGo;
-            spawnedPlayersList.Add(playerRef);
-
-            // Fire event
-            OnPlayerSpawned?.Invoke(playerRef, playerGo);
-
-            if (debugMode)
-            {
-                Debug.Log($"[PlayerSpawner] Spawned player {playerRef} at position {spawnPos}");
+                spawnedPlayers.Add(playerRef, networkPlayerObject);
+                Debug.Log($"[PlayerSpawner] Successfully spawned network player for ID: {playerRef.RawEncoded}");
             }
         }
 
-        /// <summary>
-        /// Despawn a player and clean up.
-        /// </summary>
         private void DespawnPlayer(PlayerRef playerRef)
         {
-            if (spawnedPlayers.TryGetValue(playerRef, out GameObject playerGo))
+            if (spawnedPlayers.TryGetValue(playerRef, out NetworkObject networkObject))
             {
-                // Destroy the GameObject
-                Destroy(playerGo);
-
-                // Remove from tracking
+                if (networkObject != null)
+                {
+                    Runner.Despawn(networkObject);
+                }
                 spawnedPlayers.Remove(playerRef);
-                spawnedPlayersList.Remove(playerRef);
-
-                // Fire event
-                OnPlayerDespawned?.Invoke(playerRef);
-
-                if (debugMode)
-                {
-                    Debug.Log($"[PlayerSpawner] Despawned player {playerRef}");
-                }
+                Debug.Log($"[PlayerSpawner] Despawned player for ID: {playerRef.RawEncoded}");
             }
         }
-
-        /// <summary>
-        /// Get spawn position for next player.
-        /// Uses assigned spawn points or generates circle spawn.
-        /// </summary>
-        private Vector3 GetSpawnPosition()
-        {
-            // If spawn points assigned, use them
-            if (spawnPoints != null && spawnPoints.Length > 0)
-            {
-                Vector3 pos;
-
-                if (randomizeSpawnOrder)
-                {
-                    // Pick random spawn point
-                    int randomIndex = Random.Range(0, spawnPoints.Length);
-                    pos = spawnPoints[randomIndex].position;
-                }
-                else
-                {
-                    // Cycle through spawn points in order
-                    pos = spawnPoints[nextSpawnIndex].position;
-                    nextSpawnIndex = (nextSpawnIndex + 1) % spawnPoints.Length;
-                }
-
-                return pos;
-            }
-
-            // Generate default circle spawn around arena center
-            // Arrange players in circle for even distribution
-            NetworkManager networkManager = NetworkManager.GetInstance();
-            int playerCount = Mathf.Max(2, networkManager.GetPlayerCount());
-
-            float angle = (nextSpawnIndex * 360f / playerCount) * Mathf.Deg2Rad;
-            float radius = 5f; // Spawn circle radius
-
-            nextSpawnIndex++;
-
-            return new Vector3(
-                Mathf.Cos(angle) * radius,
-                0.5f,
-                Mathf.Sin(angle) * radius
-            );
-        }
-
         #endregion
     }
 }

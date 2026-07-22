@@ -5,6 +5,7 @@ namespace LastPush.Core
 {
     public enum GameState
     {
+        Initializing,
         MainMenu,
         Lobby,
         Loading,
@@ -12,28 +13,8 @@ namespace LastPush.Core
         Result
     }
 
-    /// <summary>
-    /// Central game orchestrator. Manages game state and scene loading.
-    /// Persists across scene loads via DontDestroyOnLoad.
-    /// </summary>
     public class GameManager : MonoBehaviour
     {
-        #region Inspector Variables
-
-        [SerializeField]
-        [Tooltip("Scene name for main menu")]
-        private string mainMenuSceneName = "MainMenu";
-
-        [SerializeField]
-        [Tooltip("Scene name for lobby")]
-        private string lobbySceneName = "Lobby";
-
-        [SerializeField]
-        [Tooltip("Scene name for gameplay")]
-        private string gameplaySceneName = "Gameplay";
-
-        #endregion
-
         #region Singleton
 
         private static GameManager instance;
@@ -51,18 +32,27 @@ namespace LastPush.Core
 
         #endregion
 
+        #region Inspector
+
+        [SerializeField]
+        private string mainMenuSceneName = "MainMenu";
+
+        [SerializeField]
+        private string lobbySceneName = "Lobby";
+
+        [SerializeField]
+        private string gameplaySceneName = "Gameplay";
+
+        #endregion
+
         #region State
 
-        private GameState currentState;
+        private GameState currentState = GameState.Initializing;
 
         #endregion
 
         #region Events
 
-        /// <summary>
-        /// Fired when game state changes.
-        /// Subscribe: GameManager.OnGameStateChanged += MyMethod;
-        /// </summary>
         public static System.Action<GameState> OnGameStateChanged;
 
         #endregion
@@ -71,7 +61,6 @@ namespace LastPush.Core
 
         private void Awake()
         {
-            // Enforce singleton pattern
             if (instance != null && instance != this)
             {
                 Destroy(gameObject);
@@ -79,76 +68,50 @@ namespace LastPush.Core
             }
 
             instance = this;
-            currentState = GameState.MainMenu;
             DontDestroyOnLoad(gameObject);
+
+            currentState = GameState.MainMenu;
+            OnGameStateChanged?.Invoke(currentState);
         }
 
         #endregion
 
         #region Public API
 
-        /// <summary>
-        /// Get the current game state.
-        /// </summary>
         public GameState GetCurrentState()
         {
             return currentState;
         }
 
-        /// <summary>
-        /// Manually set game state. Use specific Load/Start methods instead when possible.
-        /// </summary>
-        public void SetGameState(GameState newState)
-        {
-            if (currentState == newState)
-                return;
-
-            currentState = newState;
-            OnGameStateChanged?.Invoke(newState);
-        }
-
-        /// <summary>
-        /// Load and show main menu.
-        /// </summary>
         public void LoadMainMenu()
         {
             SetGameState(GameState.MainMenu);
             SceneManager.LoadScene(mainMenuSceneName);
         }
 
-        /// <summary>
-        /// Load and show lobby.
-        /// </summary>
         public void LoadLobby()
         {
             SetGameState(GameState.Lobby);
             SceneManager.LoadScene(lobbySceneName);
         }
 
-        /// <summary>
-        /// Load gameplay scene. Sets state to Loading.
-        /// Call StartGameplay() once players are spawned and ready.
-        /// </summary>
         public void LoadGameplay()
         {
             SetGameState(GameState.Loading);
             SceneManager.LoadScene(gameplaySceneName);
         }
 
-        /// <summary>
-        /// Transition from Loading to Gameplay (after players spawn).
-        /// </summary>
-        public void StartGameplay()
-        {
-            SetGameState(GameState.Gameplay);
-        }
+        #endregion
 
-        /// <summary>
-        /// Show result screen after a round ends.
-        /// </summary>
-        public void ShowResult()
+        #region Private
+
+        private void SetGameState(GameState newState)
         {
-            SetGameState(GameState.Result);
+            if (currentState == newState)
+                return;
+
+            currentState = newState;
+            OnGameStateChanged?.Invoke(newState);
         }
 
         #endregion
