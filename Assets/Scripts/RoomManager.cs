@@ -113,20 +113,17 @@ public static System.Action<string> OnJoinFailed;
     }
 
     if (sceneManager == null)
-    {
-        sceneManager = GetComponent<NetworkSceneManagerDefault>();
-        if (sceneManager == null)
-        {
-            sceneManager = gameObject.AddComponent<NetworkSceneManagerDefault>();
-        }
-    }
+{
+    sceneManager = NetworkManager.GetInstance()
+        .GetComponent<NetworkSceneManagerDefault>();
+}
 
     var startGameArgs = new StartGameArgs()
     {
         GameMode = GameMode.Host,
         SessionName = roomName,
         PlayerCount = maxPlayers,
-        Scene = SceneRef.FromIndex(1),
+        Scene = SceneRef.None,
         SceneManager = sceneManager
     };
 
@@ -176,13 +173,10 @@ public static System.Action<string> OnJoinFailed;
     }
 
     if (sceneManager == null)
-    {
-        sceneManager = GetComponent<NetworkSceneManagerDefault>();
-        if (sceneManager == null)
-        {
-            sceneManager = gameObject.AddComponent<NetworkSceneManagerDefault>();
-        }
-    }
+{
+    sceneManager = NetworkManager.GetInstance()
+        .GetComponent<NetworkSceneManagerDefault>();
+}
 
     var startGameArgs = new StartGameArgs()
     {
