@@ -93,7 +93,7 @@ public static System.Action<string> OnJoinFailed;
 
         #endregion
 
-        #region Public API
+        #region Public API Calls
 
         public async void CreateRoom(string roomName)
 {
