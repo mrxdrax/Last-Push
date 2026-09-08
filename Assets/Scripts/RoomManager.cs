@@ -56,12 +56,12 @@ namespace LastPush.Networking
         #endregion
 
         #region Events
-public static System.Action<string> OnRoomCreated;
-public static System.Action<string> OnRoomJoined;
-public static System.Action OnRoomLeft;
-public static System.Action<List<SessionInfo>> OnRoomListUpdated;
-public static System.Action OnGameStarting;
-public static System.Action<string> OnJoinFailed;
+    public static System.Action<string> OnRoomCreated;
+    public static System.Action<string> OnRoomJoined;
+    public static System.Action OnRoomLeft;
+    public static System.Action<List<SessionInfo>> OnRoomListUpdated;
+    public static System.Action OnGameStarting;
+    public static System.Action<string> OnJoinFailed;
         #endregion
 
         #region Lifecycle

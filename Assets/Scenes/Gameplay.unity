@@ -195,6 +195,15 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: 
   playerPrefab: {fileID: 0}
+  spawnPoints:
+  - {fileID: 2135664681}
+  - {fileID: 1485210109}
+  - {fileID: 694454858}
+  - {fileID: 1185274327}
+  - {fileID: 1982478365}
+  - {fileID: 687549717}
+  - {fileID: 1929614767}
+  - {fileID: 2037983456}
 --- !u!1 &340389199
 GameObject:
   m_ObjectHideFlags: 0

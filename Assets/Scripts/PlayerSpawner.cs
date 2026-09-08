@@ -5,41 +5,71 @@ using LastPush.Networking;
 
 namespace LastPush.Gameplay
 {
-    /// <summary>
-    /// Handles network-safe player spawning using Photon Fusion 2.1 Runner.Spawn APIs.
-    /// Listens to NetworkManager static events to automatically spawn and despawn players.
-    /// </summary>
     public class PlayerSpawner : SimulationBehaviour
     {
-        #region Inspector
         [Header("Prefab Settings")]
-        [SerializeField] private NetworkObject playerPrefab; // Must be a NetworkObject prefab
-        #endregion
+        [SerializeField] private NetworkObject playerPrefab;
 
-        #region State
-        private Dictionary<PlayerRef, NetworkObject> spawnedPlayers = new Dictionary<PlayerRef, NetworkObject>();
-        #endregion
+        [Header("Spawn Points")]
+        [SerializeField] private Transform[] spawnPoints;
 
-        #region Lifecycle
+        private Dictionary<PlayerRef, NetworkObject> spawnedPlayers =
+            new Dictionary<PlayerRef, NetworkObject>();
+
+        private List<int> availableSpawnPoints = new List<int>();
+
         private void OnEnable()
         {
-            // Subscribe to NetworkManager static events
             NetworkManager.OnNetworkPlayerJoined += HandlePlayerJoined;
             NetworkManager.OnNetworkPlayerLeft += HandlePlayerLeft;
+
+            InitializeSpawnPoints();
+            SpawnExistingPlayers();
         }
 
         private void OnDisable()
         {
-            // Unsubscribe to prevent memory leaks
             NetworkManager.OnNetworkPlayerJoined -= HandlePlayerJoined;
             NetworkManager.OnNetworkPlayerLeft -= HandlePlayerLeft;
         }
-        #endregion
 
-        #region Event Handlers
+        private void InitializeSpawnPoints()
+        {
+            availableSpawnPoints.Clear();
+
+            if (spawnPoints == null || spawnPoints.Length == 0)
+            {
+                Debug.LogError(
+                    "[PlayerSpawner] No Spawn Points assigned!"
+                );
+                return;
+            }
+
+            for (int i = 0; i < spawnPoints.Length; i++)
+            {
+                if (spawnPoints[i] != null)
+                {
+                    availableSpawnPoints.Add(i);
+                }
+            }
+        }
+
+        private void SpawnExistingPlayers()
+        {
+            if (Runner == null || !Runner.IsServer)
+                return;
+
+            foreach (PlayerRef playerRef in Runner.ActivePlayers)
+            {
+                if (!spawnedPlayers.ContainsKey(playerRef))
+                {
+                    SpawnPlayer(playerRef);
+                }
+            }
+        }
+
         private void HandlePlayerJoined(PlayerRef playerRef)
         {
-            // Only the Host/State Authority should spawn networked objects
             if (Runner != null && Runner.IsServer)
             {
                 if (!spawnedPlayers.ContainsKey(playerRef))
@@ -56,47 +86,74 @@ namespace LastPush.Gameplay
                 DespawnPlayer(playerRef);
             }
         }
-        #endregion
 
-        #region Spawning Logic
         private void SpawnPlayer(PlayerRef playerRef)
         {
             if (playerPrefab == null)
             {
-                Debug.LogError("[PlayerSpawner] Player Prefab is unassigned!");
+                Debug.LogError(
+                    "[PlayerSpawner] Player Prefab is unassigned!"
+                );
                 return;
             }
 
-            // Define spawn position based on player encoding
-            Vector3 spawnPosition = new Vector3(playerRef.RawEncoded * 2f, 1f, 0f);
-            
-            // CRITICAL: Always use Runner.Spawn in Photon Fusion instead of Unity Instantiate
+            if (availableSpawnPoints.Count == 0)
+            {
+                Debug.LogError(
+                    "[PlayerSpawner] No available spawn points!"
+                );
+                return;
+            }
+
+            // Pick a random unused spawn point
+            int randomListIndex =
+                Random.Range(0, availableSpawnPoints.Count);
+
+            int spawnPointIndex =
+                availableSpawnPoints[randomListIndex];
+
+            // Remove it so another player cannot use the same point
+            availableSpawnPoints.RemoveAt(randomListIndex);
+
+            Transform spawnPoint = spawnPoints[spawnPointIndex];
+
             NetworkObject networkPlayerObject = Runner.Spawn(
-                playerPrefab, 
-                spawnPosition, 
-                Quaternion.identity, 
+                playerPrefab,
+                spawnPoint.position,
+                spawnPoint.rotation,
                 playerRef
             );
 
             if (networkPlayerObject != null)
             {
-                spawnedPlayers.Add(playerRef, networkPlayerObject);
-                Debug.Log($"[PlayerSpawner] Successfully spawned network player for ID: {playerRef.RawEncoded}");
+                spawnedPlayers.Add(
+                    playerRef,
+                    networkPlayerObject
+                );
+
+                Debug.Log(
+                    $"[PlayerSpawner] Player {playerRef.RawEncoded} spawned at SpawnPoint_{spawnPointIndex + 1}"
+                );
             }
         }
 
         private void DespawnPlayer(PlayerRef playerRef)
         {
-            if (spawnedPlayers.TryGetValue(playerRef, out NetworkObject networkObject))
+            if (spawnedPlayers.TryGetValue(
+                playerRef,
+                out NetworkObject networkObject))
             {
                 if (networkObject != null)
                 {
                     Runner.Despawn(networkObject);
                 }
+
                 spawnedPlayers.Remove(playerRef);
-                Debug.Log($"[PlayerSpawner] Despawned player for ID: {playerRef.RawEncoded}");
+
+                Debug.Log(
+                    $"[PlayerSpawner] Despawned player {playerRef.RawEncoded}"
+                );
             }
         }
-        #endregion
     }
 }
