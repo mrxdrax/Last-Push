@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using Fusion;
 using Fusion.Sockets;
 using UnityEngine;
+using LastPush.Gameplay;
 
 namespace LastPush.Networking
 {
@@ -80,29 +81,10 @@ namespace LastPush.Networking
         }
 
         void INetworkRunnerCallbacks.OnInput(NetworkRunner runner, NetworkInput input)
-{
-    PlayerInputData data = default;
+        {
+            input.Set(AimController.CurrentInput);
+        }
 
-    data.Direction = new Vector2(
-        Input.GetAxisRaw("Horizontal"),
-        Input.GetAxisRaw("Vertical")
-    );
-
-    if (Input.GetKey(KeyCode.LeftShift))
-    {
-        data.Force = 1f;
-    }
-    else if (Input.GetKey(KeyCode.LeftControl))
-    {
-        data.Force = -1f;
-    }
-    else
-    {
-        data.Force = 0f;
-    }
-
-    input.Set(data);
-}
         void INetworkRunnerCallbacks.OnInputMissing(NetworkRunner runner, PlayerRef player, NetworkInput input) { }
         void INetworkRunnerCallbacks.OnShutdown(NetworkRunner runner, ShutdownReason shutdownReason) { }
         void INetworkRunnerCallbacks.OnConnectRequest(NetworkRunner runner, NetworkRunnerCallbackArgs.ConnectRequest request, byte[] token) { }

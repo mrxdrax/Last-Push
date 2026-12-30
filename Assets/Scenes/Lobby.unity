@@ -3584,6 +3584,9 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: 
   player1Text: {fileID: 1125540435}
+  player2Text: {fileID: 1546984585}
+  player3Text: {fileID: 685683093}
+  player4Text: {fileID: 524292492}
   roomNameText: {fileID: 1548085242}
   roomInput: {fileID: 1085487069}
   statusText: {fileID: 417771298}

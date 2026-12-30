@@ -1,3 +1,4 @@
+using System.Collections;
 using System.Collections.Generic;
 using Fusion;
 using UnityEngine;
@@ -13,24 +14,68 @@ namespace LastPush.Gameplay
         [Header("Spawn Points")]
         [SerializeField] private Transform[] spawnPoints;
 
-        private Dictionary<PlayerRef, NetworkObject> spawnedPlayers =
+        private readonly Dictionary<PlayerRef, NetworkObject> spawnedPlayers =
             new Dictionary<PlayerRef, NetworkObject>();
 
-        private List<int> availableSpawnPoints = new List<int>();
+        // Which spawn point each player holds, so it can be freed when they leave.
+        private readonly Dictionary<PlayerRef, int> usedSpawnPoints =
+            new Dictionary<PlayerRef, int>();
+
+        private readonly List<int> availableSpawnPoints = new List<int>();
+
+        private NetworkRunner registeredRunner;
+        private bool isReady;
 
         private void OnEnable()
         {
             NetworkManager.OnNetworkPlayerJoined += HandlePlayerJoined;
             NetworkManager.OnNetworkPlayerLeft += HandlePlayerLeft;
-
-            InitializeSpawnPoints();
-            SpawnExistingPlayers();
         }
 
         private void OnDisable()
         {
             NetworkManager.OnNetworkPlayerJoined -= HandlePlayerJoined;
             NetworkManager.OnNetworkPlayerLeft -= HandlePlayerLeft;
+        }
+
+        private IEnumerator Start()
+        {
+            InitializeSpawnPoints();
+
+            NetworkManager networkManager = NetworkManager.GetInstance();
+            NetworkRunner runner = networkManager != null
+                ? networkManager.GetNetworkRunner()
+                : null;
+
+            if (runner == null || !runner.IsRunning)
+            {
+                Debug.LogWarning(
+                    "[PlayerSpawner] No running session. Start from the Bootstrap scene."
+                );
+                yield break;
+            }
+
+            // Registering with the runner is what gives this component its Runner.
+            runner.AddGlobal(this);
+            registeredRunner = runner;
+
+            // Do not spawn while Fusion is still loading this scene.
+            while (runner != null && runner.IsSceneManagerBusy)
+                yield return null;
+
+            if (runner == null || !runner.IsRunning)
+                yield break;
+
+            isReady = true;
+            SpawnExistingPlayers();
+        }
+
+        private void OnDestroy()
+        {
+            if (registeredRunner != null)
+            {
+                registeredRunner.RemoveGlobal(this);
+            }
         }
 
         private void InitializeSpawnPoints()
@@ -56,32 +101,27 @@ namespace LastPush.Gameplay
 
         private void SpawnExistingPlayers()
         {
-            if (Runner == null || !Runner.IsServer)
+            if (!Runner.IsServer)
                 return;
 
             foreach (PlayerRef playerRef in Runner.ActivePlayers)
             {
-                if (!spawnedPlayers.ContainsKey(playerRef))
-                {
-                    SpawnPlayer(playerRef);
-                }
+                SpawnPlayer(playerRef);
             }
         }
 
         private void HandlePlayerJoined(PlayerRef playerRef)
         {
-            if (Runner != null && Runner.IsServer)
+            // Players who join before the scene is ready are picked up by SpawnExistingPlayers.
+            if (isReady && Runner != null && Runner.IsServer)
             {
-                if (!spawnedPlayers.ContainsKey(playerRef))
-                {
-                    SpawnPlayer(playerRef);
-                }
+                SpawnPlayer(playerRef);
             }
         }
 
         private void HandlePlayerLeft(PlayerRef playerRef)
         {
-            if (Runner != null && Runner.IsServer)
+            if (isReady && Runner != null && Runner.IsServer)
             {
                 DespawnPlayer(playerRef);
             }
@@ -89,6 +129,9 @@ namespace LastPush.Gameplay
 
         private void SpawnPlayer(PlayerRef playerRef)
         {
+            if (spawnedPlayers.ContainsKey(playerRef))
+                return;
+
             if (playerPrefab == null)
             {
                 Debug.LogError(
@@ -112,9 +155,6 @@ namespace LastPush.Gameplay
             int spawnPointIndex =
                 availableSpawnPoints[randomListIndex];
 
-            // Remove it so another player cannot use the same point
-            availableSpawnPoints.RemoveAt(randomListIndex);
-
             Transform spawnPoint = spawnPoints[spawnPointIndex];
 
             NetworkObject networkPlayerObject = Runner.Spawn(
@@ -124,36 +164,42 @@ namespace LastPush.Gameplay
                 playerRef
             );
 
-            if (networkPlayerObject != null)
-            {
-                spawnedPlayers.Add(
-                    playerRef,
-                    networkPlayerObject
-                );
+            if (networkPlayerObject == null)
+                return;
 
-                Debug.Log(
-                    $"[PlayerSpawner] Player {playerRef.RawEncoded} spawned at SpawnPoint_{spawnPointIndex + 1}"
-                );
-            }
+            // Remove it so another player cannot use the same point
+            availableSpawnPoints.RemoveAt(randomListIndex);
+            usedSpawnPoints[playerRef] = spawnPointIndex;
+            spawnedPlayers[playerRef] = networkPlayerObject;
+
+            Debug.Log(
+                $"[PlayerSpawner] Player {playerRef.PlayerId} spawned at SpawnPoint_{spawnPointIndex + 1}"
+            );
         }
 
         private void DespawnPlayer(PlayerRef playerRef)
         {
-            if (spawnedPlayers.TryGetValue(
+            if (!spawnedPlayers.TryGetValue(
                 playerRef,
                 out NetworkObject networkObject))
+                return;
+
+            if (networkObject != null)
             {
-                if (networkObject != null)
-                {
-                    Runner.Despawn(networkObject);
-                }
-
-                spawnedPlayers.Remove(playerRef);
-
-                Debug.Log(
-                    $"[PlayerSpawner] Despawned player {playerRef.RawEncoded}"
-                );
+                Runner.Despawn(networkObject);
             }
+
+            spawnedPlayers.Remove(playerRef);
+
+            if (usedSpawnPoints.TryGetValue(playerRef, out int spawnPointIndex))
+            {
+                availableSpawnPoints.Add(spawnPointIndex);
+                usedSpawnPoints.Remove(playerRef);
+            }
+
+            Debug.Log(
+                $"[PlayerSpawner] Despawned player {playerRef.PlayerId}, free spawn points: {availableSpawnPoints.Count}"
+            );
         }
     }
 }

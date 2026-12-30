@@ -102,6 +102,18 @@ namespace LastPush.Networking
             return isConnecting || (runner != null && runner.IsRunning);
         }
 
+        // The runner only while it is fully connected to a room, otherwise null.
+        public NetworkRunner GetConnectedRunner()
+        {
+            NetworkRunner runner = NetworkManager.GetInstance()?.GetNetworkRunner();
+            return !isConnecting && runner != null && runner.IsRunning ? runner : null;
+        }
+
+        public int GetMinPlayersToStart()
+        {
+            return minPlayersToStart;
+        }
+
         public async void CreateRoom(string roomName)
         {
             await Connect(GameMode.Host, roomName);
@@ -172,11 +184,15 @@ namespace LastPush.Networking
             switch (result.ShutdownReason)
             {
                 case ShutdownReason.GameNotFound:
-                    errorMessage = "Room not found.";
+                    errorMessage = "Room not found or match already started.";
                     break;
 
                 case ShutdownReason.GameIsFull:
                     errorMessage = "Room is full.";
+                    break;
+
+                case ShutdownReason.GameClosed:
+                    errorMessage = "Match already started.";
                     break;
 
                 case ShutdownReason.ConnectionRefused:
@@ -236,6 +252,9 @@ namespace LastPush.Networking
                 return;
             }
 
+            // No joining once the match has started.
+            runner.SessionInfo.IsOpen = false;
+
             OnGameStarting?.Invoke();
             runner.LoadScene(SceneRef.FromIndex(gameplayIndex), LoadSceneMode.Single);
         }
@@ -280,4 +299,4 @@ namespace LastPush.Networking
 
         #endregion
     }
-}
+}
