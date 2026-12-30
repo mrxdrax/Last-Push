@@ -13,12 +13,23 @@ public class LobbyUI : MonoBehaviour
 
     public void CreateRoom()
     {
+        if (RoomManager.GetInstance().IsBusy()) return;
+
+        statusText.text = "Creating room...";
         RoomManager.GetInstance().CreateRoom(roomInput.text);
     }
 
     public void JoinRoom()
     {
+        if (RoomManager.GetInstance().IsBusy()) return;
+
+        statusText.text = "Joining...";
         RoomManager.GetInstance().JoinRoom(roomInput.text);
+    }
+
+    public void StartGame()
+    {
+        RoomManager.GetInstance().StartGame();
     }
 
     private void OnEnable()
@@ -40,6 +51,7 @@ public class LobbyUI : MonoBehaviour
     roomNameText.text = "ROOM : " + room;
 
     player1Text.text = "Joined";
+    statusText.text = "Room Created";
 
     startButton.SetActive(true);
 }

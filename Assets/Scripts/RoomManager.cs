@@ -2,6 +2,7 @@ using UnityEngine;
 using Fusion;
 using System.Collections.Generic;
 using System.Threading.Tasks;
+using UnityEngine.SceneManagement;
 
 namespace LastPush.Networking
 {
@@ -46,12 +47,12 @@ namespace LastPush.Networking
         #region State
 
         private string currentRoomName = "";
-        private bool isInRoom = false;
         private List<SessionInfo> availableSessions = new List<SessionInfo>();
         private Dictionary<PlayerRef, bool> playerReadyStates = new Dictionary<PlayerRef, bool>();
         private float autoStartTimer = 0f;
         private bool autoStartPending = false;
-        private NetworkSceneManagerDefault sceneManager;
+        private bool isConnecting = false;
+        private const string GameplayScenePath = "Assets/Scenes/Gameplay.unity";
 
         #endregion
 
@@ -95,144 +96,153 @@ namespace LastPush.Networking
 
         #region Public API Calls
 
-        public async void CreateRoom(string roomName)
-{
-    if (string.IsNullOrEmpty(roomName))
-    {
-        Debug.LogError("[RoomManager] Room name empty");
-        return;
-    }
-
-    NetworkManager netMgr = NetworkManager.GetInstance();
-    NetworkRunner runner = netMgr.GetNetworkRunner();
-
-    if (runner == null)
-    {
-        Debug.LogError("[RoomManager] NetworkRunner unavailable");
-        return;
-    }
-
-    if (sceneManager == null)
-{
-    sceneManager = NetworkManager.GetInstance()
-        .GetComponent<NetworkSceneManagerDefault>();
-}
-
-    var startGameArgs = new StartGameArgs()
-    {
-        GameMode = GameMode.Host,
-        SessionName = roomName,
-        PlayerCount = maxPlayers,
-        Scene = SceneRef.None,
-        SceneManager = sceneManager
-    };
-
-    StartGameResult result = await runner.StartGame(startGameArgs);
-
-    if (result.Ok)
-    {
-        currentRoomName = roomName;
-        isInRoom = true;
-        OnRoomCreated?.Invoke(roomName);
-
-        if (debugMode)
+        public bool IsBusy()
         {
-            Debug.Log($"[RoomManager] Room created successfully: {roomName}");
+            NetworkRunner runner = NetworkManager.GetInstance()?.GetNetworkRunner();
+            return isConnecting || (runner != null && runner.IsRunning);
         }
-    }
-    else
-    {
-        Debug.LogError($"[RoomManager] Failed to start game: {result.ShutdownReason}");
-    }
-}
 
-       public async void JoinRoom(string roomName)
-{
-    if (string.IsNullOrWhiteSpace(roomName))
-    {
-        OnJoinFailed?.Invoke("Room name cannot be empty.");
-        Debug.LogError("[RoomManager] Room name empty");
-        return;
-    }
+        public async void CreateRoom(string roomName)
+        {
+            await Connect(GameMode.Host, roomName);
+        }
 
-    NetworkManager netMgr = NetworkManager.GetInstance();
-    NetworkRunner runner = netMgr.GetNetworkRunner();
+        public async void JoinRoom(string roomName)
+        {
+            await Connect(GameMode.Client, roomName);
+        }
 
-    if (runner == null)
-    {
-        OnJoinFailed?.Invoke("Network unavailable.");
-        Debug.LogError("[RoomManager] NetworkRunner unavailable");
-        return;
-    }
+        private async Task Connect(GameMode mode, string roomName)
+        {
+            if (string.IsNullOrWhiteSpace(roomName))
+            {
+                OnJoinFailed?.Invoke("Room name cannot be empty.");
+                return;
+            }
 
-    if (runner.IsRunning)
-    {
-        OnJoinFailed?.Invoke("Already connected to a room.");
-        Debug.LogWarning("[RoomManager] Already connected.");
-        return;
-    }
+            NetworkManager netMgr = NetworkManager.GetInstance();
 
-    if (sceneManager == null)
-{
-    sceneManager = NetworkManager.GetInstance()
-        .GetComponent<NetworkSceneManagerDefault>();
-}
+            if (netMgr == null)
+            {
+                OnJoinFailed?.Invoke("Network unavailable. Start from Bootstrap scene.");
+                return;
+            }
 
-    var startGameArgs = new StartGameArgs()
-    {
-        GameMode = GameMode.Client,
-        SessionName = roomName,
-        SceneManager = sceneManager
-    };
+            if (IsBusy())
+            {
+                Debug.LogWarning("[RoomManager] Already connecting or connected.");
+                return;
+            }
 
-    StartGameResult result = await runner.StartGame(startGameArgs);
+            isConnecting = true;
+            NetworkRunner runner = netMgr.CreateRunner();
 
-    if (result.Ok)
-    {
-        currentRoomName = roomName;
-        isInRoom = true;
-        OnRoomJoined?.Invoke(roomName);
+            var startGameArgs = new StartGameArgs()
+            {
+                GameMode = mode,
+                SessionName = roomName,
+                SceneManager = runner.GetComponent<NetworkSceneManagerDefault>()
+            };
 
-        if (debugMode)
-            Debug.Log($"[RoomManager] Room joined: {roomName}");
+            if (mode == GameMode.Host)
+            {
+                startGameArgs.PlayerCount = maxPlayers;
+            }
 
-        return;
-    }
+            StartGameResult result = await runner.StartGame(startGameArgs);
+            isConnecting = false;
 
-    string errorMessage;
+            if (result.Ok)
+            {
+                currentRoomName = roomName;
 
-    switch (result.ShutdownReason)
-    {
-        case ShutdownReason.GameNotFound:
-            errorMessage = "Room not found.";
-            break;
+                if (mode == GameMode.Host)
+                    OnRoomCreated?.Invoke(roomName);
+                else
+                    OnRoomJoined?.Invoke(roomName);
 
-        case ShutdownReason.GameIsFull:
-            errorMessage = "Room is full.";
-            break;
+                if (debugMode)
+                    Debug.Log($"[RoomManager] {mode} connected: {roomName}");
 
-        case ShutdownReason.ConnectionRefused:
-            errorMessage = "Connection refused.";
-            break;
+                return;
+            }
 
-        case ShutdownReason.ConnectionTimeout:
-        case ShutdownReason.OperationTimeout:
-        case ShutdownReason.PhotonCloudTimeout:
-            errorMessage = "Connection timed out.";
-            break;
+            string errorMessage;
 
-        default:
-            errorMessage = $"Join failed ({result.ShutdownReason})";
-            break;
-    }
+            switch (result.ShutdownReason)
+            {
+                case ShutdownReason.GameNotFound:
+                    errorMessage = "Room not found.";
+                    break;
 
-    Debug.LogError($"[RoomManager] {errorMessage}");
-    OnJoinFailed?.Invoke(errorMessage);
-}
+                case ShutdownReason.GameIsFull:
+                    errorMessage = "Room is full.";
+                    break;
+
+                case ShutdownReason.ConnectionRefused:
+                    errorMessage = "Connection refused.";
+                    break;
+
+                case ShutdownReason.ConnectionTimeout:
+                case ShutdownReason.OperationTimeout:
+                case ShutdownReason.PhotonCloudTimeout:
+                    errorMessage = "Connection timed out.";
+                    break;
+
+                case ShutdownReason.ServerInRoom:
+                case ShutdownReason.GameIdAlreadyExists:
+                    errorMessage = "Room name already in use.";
+                    break;
+
+                default:
+                    errorMessage = $"Connection failed ({result.ShutdownReason})";
+                    break;
+            }
+
+            // A missing or full room is a normal outcome, not a code error.
+            Debug.LogWarning($"[RoomManager] {errorMessage}");
+            OnJoinFailed?.Invoke(errorMessage);
+        }
+
+        // Host only. Fusion loads the scene and every client follows.
+        public void StartGame()
+        {
+            NetworkRunner runner = NetworkManager.GetInstance()?.GetNetworkRunner();
+
+            if (runner == null || !runner.IsRunning || !runner.IsServer)
+            {
+                OnJoinFailed?.Invoke("Only the host can start the game.");
+                return;
+            }
+
+            int playerCount = 0;
+            foreach (PlayerRef player in runner.ActivePlayers)
+                playerCount++;
+
+            if (playerCount < minPlayersToStart)
+            {
+                OnJoinFailed?.Invoke($"Need at least {minPlayersToStart} players.");
+                return;
+            }
+
+            if (runner.IsSceneManagerBusy)
+                return;
+
+            int gameplayIndex = SceneUtility.GetBuildIndexByScenePath(GameplayScenePath);
+
+            if (gameplayIndex < 0)
+            {
+                Debug.LogError($"[RoomManager] {GameplayScenePath} is not in the Build Profiles scene list.");
+                return;
+            }
+
+            OnGameStarting?.Invoke();
+            runner.LoadScene(SceneRef.FromIndex(gameplayIndex), LoadSceneMode.Single);
+        }
+
         public void LeaveRoom()
         {
-            NetworkManager netMgr = NetworkManager.GetInstance();
-            NetworkRunner runner = netMgr.GetNetworkRunner();
+            NetworkRunner runner = NetworkManager.GetInstance()?.GetNetworkRunner();
 
             if (runner != null)
             {
@@ -240,7 +250,6 @@ namespace LastPush.Networking
             }
 
             currentRoomName = "";
-            isInRoom = false;
             playerReadyStates.Clear();
             autoStartPending = false;
 
@@ -254,7 +263,8 @@ namespace LastPush.Networking
 
         public bool IsInRoom()
         {
-            return isInRoom;
+            NetworkRunner runner = NetworkManager.GetInstance()?.GetNetworkRunner();
+            return runner != null && runner.IsRunning;
         }
 
         public int GetMaxPlayers()

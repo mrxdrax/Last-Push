@@ -6,7 +6,6 @@ using UnityEngine;
 
 namespace LastPush.Networking
 {
-    [RequireComponent(typeof(NetworkRunner))]
     public class NetworkManager : MonoBehaviour, INetworkRunnerCallbacks
     {
         public static NetworkManager Instance { get; private set; }
@@ -14,6 +13,18 @@ namespace LastPush.Networking
 
         public static NetworkManager GetInstance() => Instance;
         public NetworkRunner GetNetworkRunner() => Runner;
+
+        // A NetworkRunner can only be started once, so each session gets a fresh one.
+        // It lives on its own root object so this manager survives a failed join or shutdown.
+        public NetworkRunner CreateRunner()
+        {
+            var go = new GameObject("NetworkRunner");
+            Runner = go.AddComponent<NetworkRunner>();
+            go.AddComponent<NetworkSceneManagerDefault>();
+            Runner.ProvideInput = true;
+            Runner.AddCallbacks(this);
+            return Runner;
+        }
 
         // Instance Events
         public event Action<NetworkRunner, PlayerRef> OnPlayerJoinedEvent;
@@ -31,18 +42,11 @@ namespace LastPush.Networking
             if (Instance == null)
             {
                 Instance = this;
-                Runner = GetComponent<NetworkRunner>();
                 DontDestroyOnLoad(gameObject);
             }
             else
             {
                 Destroy(gameObject);
-                return;
-            }
-            
-            if (Runner != null)
-            {
-                Runner.AddCallbacks(this);
             }
         }
 
@@ -109,7 +113,6 @@ namespace LastPush.Networking
         #pragma warning restore CS0618
 
         void INetworkRunnerCallbacks.OnSessionListUpdated(NetworkRunner runner, List<SessionInfo> sessionList) { }
-        void INetlogCustomAuthenticationResponse(NetworkRunner runner, Dictionary<string, object> data) { } // Keeping base stubs clean
         void INetworkRunnerCallbacks.OnCustomAuthenticationResponse(NetworkRunner runner, Dictionary<string, object> data) { }
         void INetworkRunnerCallbacks.OnHostMigration(NetworkRunner runner, HostMigrationToken hostMigrationToken) { }
         
@@ -122,4 +125,4 @@ namespace LastPush.Networking
         void INetworkRunnerCallbacks.OnObjectExitAOI(NetworkRunner runner, NetworkObject obj, PlayerRef player) { }
         void INetworkRunnerCallbacks.OnObjectEnterAOI(NetworkRunner runner, NetworkObject obj, PlayerRef player) { }
     }
-}
+}
